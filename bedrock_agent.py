@@ -31,7 +31,7 @@ AUTO_APPROVE = False  # set by --yes; main() only allows it for DEFAULT_TASK
 
 SYSTEM = [{"text": (
     "You are a concise DevOps engineer. You can run shell commands with the run_command tool. "
-    f"Each command runs in {WORKDIR} on the user's laptop, and the user approves every command first. "
+    f"Each command runs in {WORKDIR} on the user's laptop, and the user may be asked to approve it first. "
     "Prefer read-only commands. Never ask for or print secrets. Finish with a short answer."
 )}]
 
@@ -72,9 +72,14 @@ def converse(messages):
         proc = subprocess.run(
             ["aws", "bedrock-runtime", "converse",
              "--cli-input-json", f"file://{f.name}",
+             # base64 matches the CLI's output format, so reasoning blobs round-trip unchanged
+             # even if the user's config sets cli_binary_format=raw-in-base64-out.
+             "--cli-binary-format", "base64",
              "--cli-read-timeout", "300", "--output", "json"],
             capture_output=True, text=True,
         )
+    except FileNotFoundError:
+        sys.exit("AWS CLI not found. Install AWS CLI v2 and log in first.")
     finally:
         os.unlink(f.name)
     if proc.returncode != 0:
@@ -100,7 +105,7 @@ def run_command(command):
 def _execute(command):
     try:
         p = subprocess.run(command, shell=True, cwd=WORKDIR, capture_output=True,
-                           text=True, timeout=CMD_TIMEOUT)
+                           text=True, errors="replace", timeout=CMD_TIMEOUT)
     except subprocess.TimeoutExpired:
         return f"Command timed out after {CMD_TIMEOUT}s.", True
     # Keep tool results small so the conversation doesn't balloon.
@@ -109,7 +114,8 @@ def _execute(command):
 
 def handle_tool_use(tool_use):
     """Validate the model's tool call (trust boundary), run it, build a Converse toolResult block."""
-    command = tool_use.get("input", {}).get("command")
+    tool_input = tool_use.get("input")
+    command = tool_input.get("command") if isinstance(tool_input, dict) else None
     if tool_use.get("name") != "run_command" or not isinstance(command, str) or not command.strip():
         text, is_error = f"Unknown tool or invalid input: {json.dumps(tool_use)[:300]}", True
     else:
@@ -156,6 +162,9 @@ def main():
             return
 
         tool_results = [handle_tool_use(b["toolUse"]) for b in message["content"] if "toolUse" in b]
+        if not tool_results:  # tool_use stop with no tool blocks: an empty user message would be rejected
+            print("\n--- stopped: tool_use with no tool calls ---")
+            return
         messages.append({"role": "user", "content": tool_results})  # all results in one message
 
     print(f"\n--- stopped: hit MAX_TURNS={MAX_TURNS} ---")

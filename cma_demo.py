@@ -52,7 +52,10 @@ with client.beta.sessions.events.stream(session_id=session.id) as stream:
         elif event.type == "agent.tool_use":
             print(f"\n[tool] {event.name}: {str(event.input)[:120]}")
             if event.evaluated_permission == "ask":  # auto policy couldn't decide: human approves
-                ok = input("  allow? [y/N] ").strip().lower() == "y"
+                try:
+                    ok = input("  allow? [y/N] ").strip().lower() == "y"
+                except EOFError:  # no terminal attached: deny by default
+                    ok = False
                 client.beta.sessions.events.send(
                     session_id=session.id,
                     events=[{"type": "user.tool_confirmation", "tool_use_id": event.id,

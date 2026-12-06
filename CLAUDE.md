@@ -50,7 +50,7 @@ With Managed Agents the same loop exists, but Anthropic runs it and the containe
 ### Requirements
 - Python 3.8+ (stdlib only, **no pip install**).
 - AWS CLI v2, logged in (`aws sts get-caller-identity` works). SSO, profiles, and env credentials all work, since the CLI does the auth.
-- IAM: `bedrock:InvokeModel` on the model or inference profile. If you use a guardrail, also `bedrock:ApplyGuardrail` on it.
+- IAM: `bedrock:InvokeModel` on the inference profile and the foundation models behind it. If you use a guardrail, also `bedrock:ApplyGuardrail` on it.
 - The Claude model must be enabled for the account in the Bedrock console (Model access).
 
 ### Find your model ID
